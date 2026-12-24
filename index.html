@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>B.Sc. Study &amp; Lab Companion — Bring-Your-Own-Key AI Tutor</title>
+  <meta
+    name="description"
+    content="An academic, distraction-free B.Sc. study tutor, viva simulator, and lab data analyzer powered by the Google Gemini Interactions API with Bring-Your-Own-Key (BYOK) privacy."
+  />
+
+  <!-- Open Graph metadata for crisp LinkedIn & GitHub link previews -->
+  <meta property="og:title" content="B.Sc. Study &amp; Lab Companion" />
+  <meta
+    property="og:description"
+    content="Free open-source B.Sc. AI study tutor, viva simulator, paper-to-seminar converter, and Python-backed lab data analyzer. Bring your own Gemini API key — 100% browser-side privacy."
+  />
+  <meta property="og:type" content="website" />
+
+  <!-- Favicon (inline SVG lab flask) -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23155E63'/%3E%3Cpath d='M12 7h8M14 7v6.2L9.2 21.8A2 2 0 0 0 11 25h10a2 2 0 0 0 1.8-3.2L18 13.2V7' fill='none' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M11.3 19.5c2.2-1 4.2 1 6.4 0 1.1-.5 2.1-.4 3 .1' fill='none' stroke='%238ED6D1' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"
+  />
+
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Lexend:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- KaTeX for crisp LaTeX math rendering -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+    crossorigin="anonymous"
+  />
+  <!-- Highlight.js themes (light & dark toggled dynamically) -->
+  <link
+    id="hljs-theme-light"
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.10.0/styles/github.min.css"
+    crossorigin="anonymous"
+  />
+  <link
+    id="hljs-theme-dark"
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.10.0/styles/github-dark-dimmed.min.css"
+    crossorigin="anonymous"
+    disabled
+  />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top BYOK Authentication & Brand Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <button
+          id="sidebar-toggle-btn"
+          class="icon-btn mobile-only"
+          type="button"
+          aria-label="Toggle study controls sidebar"
+          aria-expanded="false"
+          aria-controls="controls-sidebar"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 3h6" />
+              <path d="M10 3v5.6L5.3 17.5A2 2 0 0 0 7.1 20h9.8a2 2 0 0 0 1.8-2.5L14 8.6V3" />
+              <path d="M7.5 14.5c2-.9 3.6.9 5.6 0 1.1-.5 2.1-.4 3.4.2" />
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-title">B.Sc. Study &amp; Lab Companion</span>
+            <span class="brand-subtitle">BYOK · Gemini Interactions API</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="byok-bar" role="region" aria-label="Gemini API Key Settings">
+        <div class="byok-input-wrap">
+          <span id="key-status-dot" class="status-dot" aria-hidden="true" title="No API key set"></span>
+          <label for="api-key-input" class="sr-only">Gemini API Key</label>
+          <input
+            id="api-key-input"
+            class="byok-input"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Paste your Gemini API key (AIza...)"
+            aria-describedby="byok-helper-text"
+          />
+          <button
+            id="toggle-key-visibility-btn"
+            class="icon-btn inline-key-btn"
+            type="button"
+            aria-label="Show API key"
+            title="Show/hide API key"
+          >
+            <svg id="eye-icon-show" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <svg id="eye-icon-hide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+          </button>
+        </div>
+
+        <button id="save-key-btn" class="btn btn-primary btn-sm" type="button">
+          Save Key
+        </button>
+        <button id="clear-key-btn" class="btn btn-ghost btn-sm" type="button" disabled>
+          Clear Key
+        </button>
+
+        <a
+          id="ai-studio-link"
+          class="btn-link btn-sm"
+          href="https://aistudio.google.com/apikey"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Get a free Gemini API key in Google AI Studio"
+        >
+          Get API Key
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 17 17 7" />
+            <path d="M7 7h10v10" />
+          </svg>
+        </a>
+      </div>
+
+      <div class="topbar-right">
+        <button
+          id="settings-toggle-btn"
+          class="icon-btn"
+          type="button"
+          aria-label="Open appearance and settings"
+          aria-expanded="false"
+          aria-controls="settings-drawer"
+          title="Settings (theme, color, fonts & layout)"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+
+        <button
+          id="theme-toggle-btn"
+          class="icon-btn"
+          type="button"
+          aria-label="Switch to dark theme"
+          title="Quick toggle light/dark mode"
+        >
+          <svg id="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg id="theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Subtle BYOK privacy & spending-cap strip -->
+    <div id="byok-helper-text" class="security-strip" role="note">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </svg>
+      <span>
+        Your key is kept only in <code>sessionStorage</code> and sent directly from your browser to Google&rsquo;s API — never to any third-party server.
+        <strong>Tip:</strong> use a free-tier key or set a spending cap in Google AI Studio.
+      </span>
+      <span id="key-status-label" class="key-status-pill">No key entered</span>
+    </div>
+
+    <!-- Main Content Body -->
+    <div class="workspace">
+      <!-- Backdrop for mobile drawer -->
+      <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+      <!-- Left Sidebar Controls -->
+      <aside id="controls-sidebar" class="sidebar" aria-label="Study Controls">
+        <div class="sidebar-scroll">
+          <div class="sidebar-section">
+            <label for="subject-select" class="field-label">Subject Focus</label>
+            <select id="subject-select" class="select-input">
+              <option value="General B.Sc.">General B.Sc.</option>
+              <option value="Biotechnology & Life Sciences">Biotechnology &amp; Life Sciences</option>
+              <option value="Chemistry">Chemistry</option>
+              <option value="Physics">Physics</option>
+              <option value="Computer Science & Data">Computer Science &amp; Data</option>
+            </select>
+          </div>
+
+          <div class="sidebar-section">
+            <span class="field-label">Thinking Level</span>
+            <div class="segmented-control" role="radiogroup" aria-label="Thinking Level">
+              <button
+                type="button"
+                class="seg-btn is-active"
+                data-thinking="medium"
+                role="radio"
+                aria-checked="true"
+                id="thinking-medium-btn"
+              >
+                <span class="seg-title">Balanced</span>
+                <span class="seg-sub">medium</span>
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                data-thinking="high"
+                role="radio"
+                aria-checked="false"
+                id="thinking-high-btn"
+              >
+                <span class="seg-title">Deep Analysis</span>
+                <span class="seg-sub">high</span>
+              </button>
+            </div>
+            <p id="thinking-hint" class="micro-note">
+              Balanced saves quota and responds quickly for everyday study.
+            </p>
+          </div>
+
+          <div class="sidebar-section">
+            <label for="engine-select" class="field-label">API Engine</label>
+            <select id="engine-select" class="select-input">
+              <option value="helium">Gemini Helium (Free / Paid)</option>
+              <option value="antigravity">Antigravity Agent (Sandbox)</option>
+            </select>
+            <p id="engine-hint" class="micro-note">
+              Uses <code>gemini-helium</code> with Python code execution, native PDF reading, and <code>thinking_level</code>.
+            </p>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="label-row">
+              <span class="field-label">Study &amp; Lab Files</span>
+              <button id="load-sample-csv-btn" class="text-action-btn" type="button" title="Attach a sample B.Sc. enzyme kinetics CSV">
+                Try sample CSV
+              </button>
+            </div>
+
+            <div
+              id="file-dropzone"
+              class="dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Upload PDF, CSV, TXT, or MD files"
+            >
+              <input
+                id="file-input"
+                type="file"
+                accept=".pdf,.csv,.txt,.md,application/pdf,text/csv,text/plain,text/markdown"
+                multiple
+                hidden
+              />
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span class="dropzone-title">Drop files or browse</span>
+              <span class="dropzone-sub">.pdf, .csv, .txt, .md · up to 10 MB each</span>
+            </div>
+
+            <ul id="file-list" class="file-list" aria-live="polite"></ul>
+          </div>
+
+          <div class="sidebar-section">
+            <span class="field-label">Session</span>
+            <div class="sidebar-actions">
+              <button id="new-chat-btn" class="btn btn-secondary btn-full" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                New Study Session
+              </button>
+              <button id="export-session-btn" class="btn btn-ghost btn-full" type="button" disabled>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Export Full Notes (.md)
+              </button>
+            </div>
+          </div>
+
+          <details class="privacy-details">
+            <summary>Privacy &amp; Architecture</summary>
+            <p>
+              This static web app runs 100% in your browser. Zero backend, zero analytics, zero logging. API keys live strictly in <code>sessionStorage</code> and are wiped automatically when you close this tab or click <strong>Clear Key</strong>.
+            </p>
+            <p class="mt-sm">
+              In <strong>Gemini Helium</strong> mode, PDFs are sent natively and calculations run in Google&rsquo;s Python sandbox. In <strong>Antigravity Agent</strong> mode (<code>antigravity-preview-09-2026</code>), a remote Linux sandbox is provisioned, and PDF text is extracted locally via PDF.js first.
+            </p>
+          </details>
+        </div>
+
+        <div class="sidebar-footer">
+          <a
+            href="https://github.com/jyanamjit/bsc-study-lab-companion"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="footer-link"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.75 2.68 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.59.23 2.76.11 3.05.74.8 1.18 1.82 1.18 3.08 0 4.41-2.69 5.38-5.26 5.67.41.35.78 1.05.78 2.12 0 1.53-.01 2.77-.01 3.14 0 .31.21.67.8.55A11.52 11.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+            </svg>
+            Open-source on GitHub
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Chat & Workspace Area -->
+      <main class="main-pane" id="main-workspace">
+        <!-- Conversation Scroll Area -->
+        <div id="chat-scroll" class="chat-scroll" role="log" aria-live="polite" aria-label="Study conversation">
+          <!-- Welcome State (hidden once messages exist) -->
+          <section id="welcome-view" class="welcome-view">
+            <div class="welcome-inner">
+              <h1>Your focused B.Sc. study &amp; lab partner.</h1>
+              <p class="welcome-lead">
+                Paste your Gemini API key above, attach lecture PDFs or raw lab CSVs, and choose a workflow below. All calculations are verified in Python.
+              </p>
+
+              <div class="preset-grid" role="group" aria-label="One-click study preset modes">
+                <button type="button" class="preset-card" data-preset="revision">
+                  <span class="preset-card-icon" aria-hidden="true">01</span>
+                  <span class="preset-card-title">5-Line Exam Revision</span>
+                  <span class="preset-card-desc">Crisp high-yield points, definitions, and exam formulas from any topic or PDF.</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="viva">
+                  <span class="preset-card-icon" aria-hidden="true">02</span>
+                  <span class="preset-card-title">Viva Simulator</span>
+                  <span class="preset-card-desc">One external-examiner question at a time. Graded /10 with ideal answers.</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="lab">
+                  <span class="preset-card-icon" aria-hidden="true">03</span>
+                  <span class="preset-card-title">Lab &amp; Data Analyzer</span>
+                  <span class="preset-card-desc">Python-computed means, SDs, calibration curves, troubleshooting &amp; reagent roles.</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="seminar">
+                  <span class="preset-card-icon" aria-hidden="true">04</span>
+                  <span class="preset-card-title">Paper to Seminar</span>
+                  <span class="preset-card-desc">Structured Objective, Methodology, Results, Limitations &amp; Future Scope slides.</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="simple">
+                  <span class="preset-card-icon" aria-hidden="true">05</span>
+                  <span class="preset-card-title">Explain Simply First</span>
+                  <span class="preset-card-desc">Intuitive everyday analogy first, then full B.Sc. exam-level rigor.</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Rendered Messages Container -->
+          <div id="messages-list" class="messages-list" hidden></div>
+        </div>
+
+        <!-- Sticky Bottom Composer -->
+        <div class="composer-dock">
+          <!-- Compact preset mode ribbon -->
+          <div class="preset-ribbon" role="tablist" aria-label="Study mode selector">
+            <button type="button" class="preset-chip" data-preset="revision" role="tab" aria-selected="false">
+              5-Line Revision
+            </button>
+            <button type="button" class="preset-chip" data-preset="viva" role="tab" aria-selected="false">
+              Viva Simulator
+            </button>
+            <button type="button" class="preset-chip" data-preset="lab" role="tab" aria-selected="false">
+              Lab &amp; Data Analyzer
+            </button>
+            <button type="button" class="preset-chip" data-preset="seminar" role="tab" aria-selected="false">
+              Paper to Seminar
+            </button>
+            <button type="button" class="preset-chip" data-preset="simple" role="tab" aria-selected="false">
+              Explain Simply First
+            </button>
+          </div>
+
+          <!-- Active mode context banner (shown for Viva or attached files) -->
+          <div id="mode-banner" class="mode-banner" hidden>
+            <span id="mode-banner-text"></span>
+            <button id="clear-mode-btn" type="button" class="text-action-btn">Clear mode</button>
+          </div>
+
+          <!-- Error / notification toast bar -->
+          <div id="alert-banner" class="alert-banner" role="alert" hidden>
+            <span id="alert-banner-text"></span>
+            <button id="alert-close-btn" type="button" class="icon-btn-tiny" aria-label="Dismiss message">×</button>
+          </div>
+
+          <form id="chat-form" class="composer-form" novalidate>
+            <button
+              id="quick-attach-btn"
+              type="button"
+              class="icon-btn composer-attach-btn"
+              aria-label="Attach PDF, CSV, TXT, or MD file"
+              title="Attach .pdf, .csv, .txt, or .md file"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+              <span id="attach-count-badge" class="attach-badge" hidden>0</span>
+            </button>
+
+            <label for="prompt-input" class="sr-only">Message your B.Sc. tutor</label>
+            <textarea
+              id="prompt-input"
+              class="composer-textarea"
+              rows="1"
+              placeholder="Ask a B.Sc. question, paste lab readings, or click a preset mode above..."
+            ></textarea>
+
+            <button
+              id="stop-btn"
+              type="button"
+              class="btn btn-danger btn-send"
+              hidden
+            >
+              Stop
+            </button>
+            <button
+              id="send-btn"
+              type="submit"
+              class="btn btn-primary btn-send"
+              aria-label="Send message"
+            >
+              <span>Send</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            </button>
+          </form>
+
+          <div class="composer-meta">
+            <span id="session-indicator">New session · Enter to send, Shift+Enter for newline</span>
+            <span id="context-badge" class="context-badge">Subject: General B.Sc.</span>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Appearance & Settings Slide-Over Drawer -->
+  <div id="settings-backdrop" class="settings-backdrop" hidden></div>
+  <aside
+    id="settings-drawer"
+    class="settings-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-title"
+    hidden
+  >
+    <div class="settings-header">
+      <div>
+        <h2 id="settings-title">Appearance &amp; Settings</h2>
+        <p class="settings-subtitle">Customize theme, color, fonts &amp; layout live</p>
+      </div>
+      <button id="settings-close-btn" class="icon-btn" type="button" aria-label="Close settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="settings-body">
+      <!-- Theme Mode -->
+      <section class="settings-group">
+        <span class="field-label">Theme Mode</span>
+        <div class="triple-seg" role="radiogroup" aria-label="Theme Mode">
+          <button type="button" class="pill-opt" data-setting-theme="light">Light</button>
+          <button type="button" class="pill-opt" data-setting-theme="dark">Dark</button>
+          <button type="button" class="pill-opt" data-setting-theme="system">System</button>
+        </div>
+      </section>
+
+      <!-- Surface Look / Palette Preset -->
+      <section class="settings-group">
+        <span class="field-label">Surface Look</span>
+        <div class="look-grid" role="radiogroup" aria-label="Surface Look Preset">
+          <button type="button" class="look-card" data-setting-surface="paper">
+            <span class="look-swatch look-paper"></span>
+            <span class="look-name">Warm Paper</span>
+          </button>
+          <button type="button" class="look-card" data-setting-surface="pure">
+            <span class="look-swatch look-pure"></span>
+            <span class="look-name">Crisp Pure</span>
+          </button>
+          <button type="button" class="look-card" data-setting-surface="sepia">
+            <span class="look-swatch look-sepia"></span>
+            <span class="look-name">Sepia Reader</span>
+          </button>
+          <button type="button" class="look-card" data-setting-surface="midnight">
+            <span class="look-swatch look-midnight"></span>
+            <span class="look-name">Midnight Lab</span>
+          </button>
+          <button type="button" class="look-card" data-setting-surface="obsidian">
+            <span class="look-swatch look-obsidian"></span>
+            <span class="look-name">Obsidian Ink</span>
+          </button>
+          <button type="button" class="look-card" data-setting-surface="glass">
+            <span class="look-swatch look-glass"></span>
+            <span class="look-name">Soft Glass</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Accent Color -->
+      <section class="settings-group">
+        <div class="label-row">
+          <span class="field-label">Accent Color</span>
+          <span id="accent-hex-label" class="mono-readout">#155E63</span>
+        </div>
+        <div class="swatch-row" role="radiogroup" aria-label="Accent color presets">
+          <button type="button" class="color-swatch" data-setting-accent="#155E63" style="--sw: #155E63" aria-label="Lab Teal" title="Lab Teal"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#1B6B4F" style="--sw: #1B6B4F" aria-label="Botanical Emerald" title="Botanical Emerald"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#234A78" style="--sw: #234A78" aria-label="Academic Navy" title="Academic Navy"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#3B448F" style="--sw: #3B448F" aria-label="Deep Indigo" title="Deep Indigo"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#7A2B45" style="--sw: #7A2B45" aria-label="Burgundy" title="Burgundy"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#A84A2A" style="--sw: #A84A2A" aria-label="Terracotta" title="Terracotta"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#9A6318" style="--sw: #9A6318" aria-label="Amber Ochre" title="Amber Ochre"></button>
+          <button type="button" class="color-swatch" data-setting-accent="#3E4C59" style="--sw: #3E4C59" aria-label="Slate Graphite" title="Slate Graphite"></button>
+          <label class="color-swatch-custom" title="Pick any custom color">
+            <input id="custom-accent-input" type="color" value="#155E63" aria-label="Custom accent color picker" />
+            <span aria-hidden="true">+</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Fonts -->
+      <section class="settings-group">
+        <span class="field-label">Typography</span>
+        <div class="settings-row-field">
+          <label for="body-font-select" class="sub-label">Body Font</label>
+          <select id="body-font-select" class="select-input">
+            <option value="inter">Inter (Modern Sans)</option>
+            <option value="dm-sans">DM Sans (Clean Geometric)</option>
+            <option value="jakarta">Plus Jakarta Sans (Crisp UI)</option>
+            <option value="lexend">Lexend (High Readability)</option>
+            <option value="source-serif">Source Serif 4 (Editorial Serif)</option>
+            <option value="jetbrains">JetBrains Mono (Lab Monospace)</option>
+          </select>
+        </div>
+        <div class="settings-row-field">
+          <label for="heading-font-select" class="sub-label">Heading Font</label>
+          <select id="heading-font-select" class="select-input">
+            <option value="instrument-serif">Instrument Serif (Academic Display)</option>
+            <option value="newsreader">Newsreader (Journal Serif)</option>
+            <option value="space-grotesk">Space Grotesk (Technical)</option>
+            <option value="jakarta">Plus Jakarta Sans (Modern)</option>
+            <option value="inter">Inter (Minimal)</option>
+          </select>
+        </div>
+
+        <div class="settings-row-field">
+          <div class="label-row">
+            <label for="font-size-range" class="sub-label">Font Size</label>
+            <span id="font-size-readout" class="mono-readout">14.5px</span>
+          </div>
+          <input id="font-size-range" class="range-input" type="range" min="13" max="18" step="0.5" value="14.5" />
+        </div>
+
+        <div class="settings-row-field">
+          <span class="sub-label">Line Spacing</span>
+          <div class="triple-seg" role="radiogroup" aria-label="Line Spacing">
+            <button type="button" class="pill-opt" data-setting-leading="compact">Compact</button>
+            <button type="button" class="pill-opt" data-setting-leading="normal">Balanced</button>
+            <button type="button" class="pill-opt" data-setting-leading="spacious">Spacious</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Layout & Looks -->
+      <section class="settings-group">
+        <span class="field-label">Layout &amp; Look</span>
+
+        <div class="settings-row-field">
+          <span class="sub-label">Reading Width</span>
+          <div class="quad-seg" role="radiogroup" aria-label="Reading Width">
+            <button type="button" class="pill-opt" data-setting-width="narrow">Focused</button>
+            <button type="button" class="pill-opt" data-setting-width="normal">Default</button>
+            <button type="button" class="pill-opt" data-setting-width="wide">Wide</button>
+            <button type="button" class="pill-opt" data-setting-width="full">Full</button>
+          </div>
+        </div>
+
+        <div class="settings-row-field">
+          <span class="sub-label">Corner Roundness</span>
+          <div class="triple-seg" role="radiogroup" aria-label="Corner Roundness">
+            <button type="button" class="pill-opt" data-setting-radius="sharp">Sharp</button>
+            <button type="button" class="pill-opt" data-setting-radius="balanced">Balanced</button>
+            <button type="button" class="pill-opt" data-setting-radius="soft">Soft</button>
+          </div>
+        </div>
+
+        <div class="settings-row-field">
+          <span class="sub-label">Message Style</span>
+          <div class="triple-seg" role="radiogroup" aria-label="Message Style">
+            <button type="button" class="pill-opt" data-setting-msgstyle="cards">Cards</button>
+            <button type="button" class="pill-opt" data-setting-msgstyle="outlined">Outlined</button>
+            <button type="button" class="pill-opt" data-setting-msgstyle="flat">Minimal</button>
+          </div>
+        </div>
+
+        <div class="settings-row-field">
+          <span class="sub-label">Interface Density</span>
+          <div class="triple-seg" role="radiogroup" aria-label="Interface Density">
+            <button type="button" class="pill-opt" data-setting-density="compact">Compact</button>
+            <button type="button" class="pill-opt" data-setting-density="comfortable">Default</button>
+            <button type="button" class="pill-opt" data-setting-density="relaxed">Relaxed</button>
+          </div>
+        </div>
+
+        <label class="toggle-row">
+          <span>Show compact BYOK notice bar</span>
+          <input id="toggle-security-strip" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Show token usage on replies</span>
+          <input id="toggle-token-chip" type="checkbox" checked />
+        </label>
+      </section>
+
+      <p class="settings-note">
+        Visual preferences are saved locally in your browser (<code>localStorage</code>). Your Gemini API key stays strictly in <code>sessionStorage</code> and is never stored here.
+      </p>
+    </div>
+
+    <div class="settings-footer">
+      <button id="reset-settings-btn" type="button" class="btn btn-ghost btn-full">
+        Reset Appearance to Default
+      </button>
+    </div>
+  </aside>
+
+  <!-- Client-side Libraries (CDN, zero build step required) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@14.1.2/marked.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.10.0/highlight.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <!-- PDF.js for client-side PDF text extraction when using Antigravity Agent mode -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous"></script>
+
+  <script src="app.js"></script>
+</body>
+</html>
