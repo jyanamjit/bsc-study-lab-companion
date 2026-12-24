@@ -7,7 +7,6 @@
   "use strict";
 
   const INTERACTIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
-  const API_REVISION = "2026-05-20";
   const STORAGE_KEY_API = "bsc_companion_gemini_api_key";
   const STORAGE_KEY_APPEARANCE = "bsc_companion_appearance_v1";
   const STORAGE_KEY_VAULT = "bsc_companion_vault_v1";
@@ -1168,7 +1167,6 @@
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": state.apiKey,
-          "Api-Revision": API_REVISION,
         },
         body: JSON.stringify(body),
         signal: state.abortController.signal,
@@ -1177,8 +1175,9 @@
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
-        const friendly = formatApiError(res.status, data);
-        if (res.status === 401 || res.status === 403 || (data?.error?.message || "").toLowerCase().includes("api key")) {
+        const errPayload = Array.isArray(data) ? data[0] : data;
+        const friendly = formatApiError(res.status, errPayload);
+        if (res.status === 401 || res.status === 403 || (errPayload?.error?.message || "").toLowerCase().includes("api key")) {
           updateKeyStatusUI(true);
         }
         throw new Error(friendly);
@@ -1220,6 +1219,12 @@
     } catch (err) {
       if (err.name === "AbortError") {
         showAlert("Generation cancelled.", "info", 2800);
+      } else if (err instanceof TypeError && /failed to fetch|networkerror/i.test(err.message || "")) {
+        showAlert(
+          "Could not reach Google's Gemini API (network/CORS blocked). Check your internet connection, disable any ad-blocker/extension blocking generativelanguage.googleapis.com, or try refreshing the page.",
+          "error",
+          10000
+        );
       } else {
         showAlert(err.message || "Request failed. Please check your API key and connection.", "error", 9000);
       }
@@ -1294,7 +1299,8 @@
   }
 
   function formatApiError(status, payload) {
-    const apiMsg = payload?.error?.message || payload?.message || "";
+    const obj = Array.isArray(payload) ? payload[0] : payload;
+    const apiMsg = obj?.error?.message || obj?.message || "";
     if (status === 400) {
       if (apiMsg.toLowerCase().includes("api key")) {
         return `Invalid Gemini API key. Double-check the key copied from Google AI Studio. (${apiMsg})`;
