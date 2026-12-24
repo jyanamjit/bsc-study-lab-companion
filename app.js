@@ -148,6 +148,7 @@
     messages: [], // { id, role: 'user'|'assistant', text, rawMarkdown, presetLabel, subject, engineLabel, thoughts[], codeSteps[], images[], usage, timestamp, files[] }
     previousInteractionId: null,
     environmentId: null,
+    sessionHasPdf: false,
     isLoading: false,
     abortController: null,
     appearance: { ...DEFAULT_APPEARANCE },
@@ -1276,17 +1277,26 @@
     }
 
     // Default: Gemini Helium via Interactions API (supports free + paid tiers, thinking_level, native PDF, Python code_execution)
+    // Note: Gemini API rejects combining application/pdf input with code_execution tool on the same request/session.
+    const hasPdfInline = attachedFiles.some((f) => f.kind === "pdf");
+    const disableCodeExec = hasPdfInline || state.sessionHasPdf;
+    const finalSystemInstruction = disableCodeExec
+      ? `${systemInstruction}\n\nNote: Python code execution is paused for this turn because a native PDF is attached/active in this session. Show calculations step-by-step and double-check arithmetic carefully (or suggest pasting raw CSV numbers in a new chat for Python plots).`
+      : systemInstruction;
+
     const body = {
       model: "gemini-helium",
-      system_instruction: systemInstruction,
+      system_instruction: finalSystemInstruction,
       input,
-      tools: [{ type: "code_execution" }],
       generation_config: {
         thinking_level: state.thinkingLevel,
         thinking_summaries: "auto",
       },
       store: true,
     };
+    if (!disableCodeExec) {
+      body.tools = [{ type: "code_execution" }];
+    }
     if (state.previousInteractionId) {
       body.previous_interaction_id = state.previousInteractionId;
     }
@@ -1379,7 +1389,7 @@
     state.abortController = new AbortController();
 
     try {
-      const res = await fetch(INTERACTIONS_ENDPOINT, {
+      let res = await fetch(INTERACTIONS_ENDPOINT, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1389,7 +1399,27 @@
         signal: state.abortController.signal,
       });
 
-      const data = await res.json().catch(() => null);
+      let data = await res.json().catch(() => null);
+
+      // Safeguard: if Gemini rejects combining PDF with code_execution on a chained turn, retry cleanly without tools
+      if (!res.ok && body.tools) {
+        const firstErr = Array.isArray(data) ? data[0] : data;
+        const msg = (firstErr?.error?.message || firstErr?.message || "").toLowerCase();
+        if (msg.includes("application/pdf") && msg.includes("code execution")) {
+          delete body.tools;
+          state.sessionHasPdf = true;
+          res = await fetch(INTERACTIONS_ENDPOINT, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": state.apiKey,
+            },
+            body: JSON.stringify(body),
+            signal: state.abortController.signal,
+          });
+          data = await res.json().catch(() => null);
+        }
+      }
 
       if (!res.ok) {
         const errPayload = Array.isArray(data) ? data[0] : data;
@@ -1401,6 +1431,10 @@
       }
 
       updateKeyStatusUI(false);
+
+      if (state.engine === "helium" && attachedNow.some((f) => f.kind === "pdf")) {
+        state.sessionHasPdf = true;
+      }
 
       // Mark sent files as in-chat & uncheck so follow-up turns don't re-upload megabytes
       attachedNow.forEach((f) => {
@@ -1911,6 +1945,7 @@
     });
     state.previousInteractionId = null;
     state.environmentId = null;
+    state.sessionHasPdf = false;
     renderFileList();
     renderConversation();
     hideAlert();
