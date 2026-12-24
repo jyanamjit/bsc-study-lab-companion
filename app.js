@@ -10,6 +10,7 @@
   const API_REVISION = "2026-05-20";
   const STORAGE_KEY_API = "bsc_companion_gemini_api_key";
   const STORAGE_KEY_APPEARANCE = "bsc_companion_appearance_v1";
+  const STORAGE_KEY_VAULT = "bsc_companion_vault_v1";
   const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file
 
   const DEFAULT_APPEARANCE = {
@@ -149,6 +150,14 @@
     isLoading: false,
     abortController: null,
     appearance: { ...DEFAULT_APPEARANCE },
+    activeView: "chat", // "chat" | "vault"
+    vault: [], // { id, type: 'note'|'qa', subject, title, content, tags[], pinned, createdAt, updatedAt }
+    vaultFilterType: "all", // "all" | "note" | "qa" | "pinned"
+    vaultFilterSubject: "all",
+    vaultSearch: "",
+    vaultEditingId: null,
+    vaultRevealAll: false,
+    vaultExpandedIds: new Set(),
   };
 
   // DOM References
@@ -161,6 +170,39 @@
     eyeHide: document.getElementById("eye-icon-hide"),
     keyStatusDot: document.getElementById("key-status-dot"),
     keyStatusLabel: document.getElementById("key-status-label"),
+
+    tabChatBtn: document.getElementById("tab-chat-btn"),
+    tabVaultBtn: document.getElementById("tab-vault-btn"),
+    chatView: document.getElementById("chat-view"),
+    vaultView: document.getElementById("vault-view"),
+    vaultCountBadge: document.getElementById("vault-count-badge"),
+
+    vaultAddNoteBtn: document.getElementById("vault-add-note-btn"),
+    vaultAddQaBtn: document.getElementById("vault-add-qa-btn"),
+    vaultSearchInput: document.getElementById("vault-search-input"),
+    vaultSubjectFilter: document.getElementById("vault-subject-filter"),
+    vaultStatsLabel: document.getElementById("vault-stats-label"),
+    vaultRevealAllBtn: document.getElementById("vault-reveal-all-btn"),
+    vaultExportMdBtn: document.getElementById("vault-export-md-btn"),
+    vaultBackupJsonBtn: document.getElementById("vault-backup-json-btn"),
+    vaultImportInput: document.getElementById("vault-import-input"),
+    vaultList: document.getElementById("vault-list"),
+    vaultEmpty: document.getElementById("vault-empty"),
+
+    vaultModalBackdrop: document.getElementById("vault-modal-backdrop"),
+    vaultModal: document.getElementById("vault-modal"),
+    vaultModalTitle: document.getElementById("vault-modal-title"),
+    vaultModalCloseBtn: document.getElementById("vault-modal-close-btn"),
+    vaultModalCancelBtn: document.getElementById("vault-modal-cancel-btn"),
+    vaultForm: document.getElementById("vault-form"),
+    vaultItemType: document.getElementById("vault-item-type"),
+    vaultItemSubject: document.getElementById("vault-item-subject"),
+    vaultItemTitleLabel: document.getElementById("vault-item-title-label"),
+    vaultItemTitle: document.getElementById("vault-item-title"),
+    vaultItemContentLabel: document.getElementById("vault-item-content-label"),
+    vaultItemContent: document.getElementById("vault-item-content"),
+    vaultItemTags: document.getElementById("vault-item-tags"),
+    vaultItemPinned: document.getElementById("vault-item-pinned"),
 
     themeToggleBtn: document.getElementById("theme-toggle-btn"),
     themeIconMoon: document.getElementById("theme-icon-moon"),
@@ -233,8 +275,10 @@
     }
 
     initAppearance();
+    initVault();
     initApiKey();
     bindEvents();
+    bindVaultEvents();
     updateContextUI();
     updateEngineUI();
     updateThinkingUI();
@@ -1479,8 +1523,46 @@
     `;
     downloadBtn.addEventListener("click", () => downloadSingleReplyMarkdown(msg));
 
+    const saveNoteBtn = document.createElement("button");
+    saveNoteBtn.type = "button";
+    saveNoteBtn.className = "action-chip";
+    saveNoteBtn.innerHTML = `
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+      </svg>
+      <span>Save Note</span>
+    `;
+    saveNoteBtn.addEventListener("click", () => {
+      openVaultModal("note", {
+        subject: msg.subject || state.subject,
+        title: deriveReplyTitle(msg),
+        content: msg.rawMarkdown,
+        tags: msg.presetLabel ? msg.presetLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-") : "",
+      });
+    });
+
+    const saveQaBtn = document.createElement("button");
+    saveQaBtn.type = "button";
+    saveQaBtn.className = "action-chip";
+    saveQaBtn.innerHTML = `
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+      <span>Save Q&amp;A</span>
+    `;
+    saveQaBtn.addEventListener("click", () => {
+      openVaultModal("qa", {
+        subject: msg.subject || state.subject,
+        title: msg.retryPrompt || deriveReplyTitle(msg),
+        content: msg.rawMarkdown,
+        tags: msg.presetLabel ? msg.presetLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-") : "viva",
+      });
+    });
+
     actions.appendChild(copyBtn);
     actions.appendChild(downloadBtn);
+    actions.appendChild(saveNoteBtn);
+    actions.appendChild(saveQaBtn);
     card.appendChild(actions);
 
     wrap.appendChild(card);
@@ -1790,6 +1872,467 @@
       return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
     });
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+
+  /* ------------------------------------------------------------------------
+     My Notes & Q&A Vault (localStorage — private, offline-capable)
+     ------------------------------------------------------------------------ */
+  function initVault() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_VAULT);
+      const parsed = saved ? JSON.parse(saved) : [];
+      state.vault = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      state.vault = [];
+    }
+    updateVaultBadge();
+    renderVault();
+  }
+
+  function saveVault() {
+    try {
+      localStorage.setItem(STORAGE_KEY_VAULT, JSON.stringify(state.vault));
+    } catch {
+      showAlert("Browser storage is full — export a JSON backup and remove older items.", "warn", 5000);
+    }
+    updateVaultBadge();
+  }
+
+  function updateVaultBadge() {
+    const count = state.vault.length;
+    if (el.vaultCountBadge) el.vaultCountBadge.textContent = String(count);
+    if (el.vaultExportMdBtn) el.vaultExportMdBtn.disabled = count === 0;
+    if (el.vaultBackupJsonBtn) el.vaultBackupJsonBtn.disabled = count === 0;
+  }
+
+  function switchWorkspaceView(view) {
+    state.activeView = view === "vault" ? "vault" : "chat";
+    const isVault = state.activeView === "vault";
+
+    el.chatView.hidden = isVault;
+    el.vaultView.hidden = !isVault;
+
+    el.tabChatBtn.classList.toggle("is-active", !isVault);
+    el.tabVaultBtn.classList.toggle("is-active", isVault);
+    el.tabChatBtn.setAttribute("aria-current", !isVault ? "page" : "false");
+    el.tabVaultBtn.setAttribute("aria-current", isVault ? "page" : "false");
+
+    if (isVault) {
+      renderVault();
+    }
+  }
+
+  function bindVaultEvents() {
+    el.tabChatBtn.addEventListener("click", () => switchWorkspaceView("chat"));
+    el.tabVaultBtn.addEventListener("click", () => switchWorkspaceView("vault"));
+
+    el.vaultAddNoteBtn.addEventListener("click", () => openVaultModal("note"));
+    el.vaultAddQaBtn.addEventListener("click", () => openVaultModal("qa"));
+
+    el.vaultModalCloseBtn.addEventListener("click", closeVaultModal);
+    el.vaultModalCancelBtn.addEventListener("click", closeVaultModal);
+    el.vaultModalBackdrop.addEventListener("click", closeVaultModal);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !el.vaultModal.hidden) {
+        closeVaultModal();
+      }
+    });
+
+    el.vaultItemType.addEventListener("change", syncVaultModalLabels);
+    el.vaultForm.addEventListener("submit", handleVaultFormSubmit);
+
+    document.querySelectorAll("[data-vault-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.vaultFilterType = btn.dataset.vaultType;
+        document.querySelectorAll("[data-vault-type]").forEach((b) => {
+          const active = b.dataset.vaultType === state.vaultFilterType;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", String(active));
+        });
+        renderVault();
+      });
+    });
+
+    el.vaultSearchInput.addEventListener("input", () => {
+      state.vaultSearch = el.vaultSearchInput.value.trim().toLowerCase();
+      renderVault();
+    });
+
+    el.vaultSubjectFilter.addEventListener("change", () => {
+      state.vaultFilterSubject = el.vaultSubjectFilter.value;
+      renderVault();
+    });
+
+    el.vaultRevealAllBtn.addEventListener("click", () => {
+      state.vaultRevealAll = !state.vaultRevealAll;
+      if (state.vaultRevealAll) {
+        state.vault.filter((i) => i.type === "qa").forEach((i) => state.vaultExpandedIds.add(i.id));
+      } else {
+        state.vaultExpandedIds.clear();
+      }
+      renderVault();
+    });
+
+    el.vaultExportMdBtn.addEventListener("click", exportVaultMarkdown);
+    el.vaultBackupJsonBtn.addEventListener("click", backupVaultJson);
+    el.vaultImportInput.addEventListener("change", handleVaultImport);
+  }
+
+  function syncVaultModalLabels() {
+    const isQa = el.vaultItemType.value === "qa";
+    const isEdit = Boolean(state.vaultEditingId);
+    el.vaultModalTitle.textContent = isEdit
+      ? isQa ? "Edit Q&A Card" : "Edit Study Note"
+      : isQa ? "Add Q&A Card" : "Add Study Note";
+    el.vaultItemTitleLabel.textContent = isQa ? "Question" : "Note Title";
+    el.vaultItemTitle.placeholder = isQa
+      ? "e.g., Why is Taq polymerase used in PCR?"
+      : "e.g., Michaelis-Menten Kinetics Summary";
+    el.vaultItemContentLabel.textContent = isQa
+      ? "Answer (Markdown / LaTeX)"
+      : "Note Content (Markdown / LaTeX)";
+    el.vaultItemContent.placeholder = isQa
+      ? "Write the ideal exam or viva answer..."
+      : "Write your lecture notes, formulas ($v = \\frac{V_{max}[S]}{K_m + [S]}$), or key exam points...";
+  }
+
+  function openVaultModal(type = "note", prefill = null, editingId = null) {
+    state.vaultEditingId = editingId;
+    el.vaultItemType.value = type;
+    el.vaultItemSubject.value = prefill?.subject || state.subject;
+    el.vaultItemTitle.value = prefill?.title || "";
+    el.vaultItemContent.value = prefill?.content || "";
+    el.vaultItemTags.value = Array.isArray(prefill?.tags) ? prefill.tags.join(", ") : (prefill?.tags || "");
+    el.vaultItemPinned.checked = Boolean(prefill?.pinned);
+    syncVaultModalLabels();
+
+    el.vaultModal.hidden = false;
+    el.vaultModalBackdrop.hidden = false;
+    setTimeout(() => el.vaultItemTitle.focus(), 40);
+  }
+
+  function closeVaultModal() {
+    el.vaultModal.hidden = true;
+    el.vaultModalBackdrop.hidden = true;
+    state.vaultEditingId = null;
+  }
+
+  function handleVaultFormSubmit(e) {
+    e.preventDefault();
+    const title = el.vaultItemTitle.value.trim();
+    const content = el.vaultItemContent.value.trim();
+    if (!title || !content) {
+      showAlert("Please fill in both the title/question and content/answer.", "warn", 3500);
+      return;
+    }
+
+    const type = el.vaultItemType.value === "qa" ? "qa" : "note";
+    const subject = el.vaultItemSubject.value;
+    const tags = el.vaultItemTags.value
+      .split(",")
+      .map((t) => t.trim().replace(/^#/, ""))
+      .filter(Boolean);
+    const pinned = el.vaultItemPinned.checked;
+    const now = new Date().toISOString();
+
+    if (state.vaultEditingId) {
+      const idx = state.vault.findIndex((x) => x.id === state.vaultEditingId);
+      if (idx !== -1) {
+        state.vault[idx] = { ...state.vault[idx], type, subject, title, content, tags, pinned, updatedAt: now };
+      }
+    } else {
+      state.vault.unshift({
+        id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type,
+        subject,
+        title,
+        content,
+        tags,
+        pinned,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    saveVault();
+    closeVaultModal();
+    renderVault();
+    if (state.activeView !== "vault") {
+      switchWorkspaceView("vault");
+    }
+    showAlert(type === "qa" ? "Q&A card saved to your Vault!" : "Study note saved to your Vault!", "info", 2800);
+  }
+
+  function getFilteredVaultItems() {
+    return state.vault
+      .filter((item) => {
+        if (state.vaultFilterType === "note" && item.type !== "note") return false;
+        if (state.vaultFilterType === "qa" && item.type !== "qa") return false;
+        if (state.vaultFilterType === "pinned" && !item.pinned) return false;
+        if (state.vaultFilterSubject !== "all" && item.subject !== state.vaultFilterSubject) return false;
+        if (state.vaultSearch) {
+          const hay = [item.title, item.content, item.subject, ...(item.tags || [])].join(" ").toLowerCase();
+          if (!hay.includes(state.vaultSearch)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt);
+      });
+  }
+
+  function renderVault() {
+    const items = getFilteredVaultItems();
+    const total = state.vault.length;
+    const notesCount = state.vault.filter((x) => x.type === "note").length;
+    const qaCount = state.vault.filter((x) => x.type === "qa").length;
+
+    el.vaultStatsLabel.textContent =
+      total === 0
+        ? "0 items saved locally"
+        : `Showing ${items.length} of ${total} · ${notesCount} note${notesCount === 1 ? "" : "s"}, ${qaCount} Q&A`;
+
+    el.vaultRevealAllBtn.hidden = qaCount === 0;
+    el.vaultEmpty.hidden = items.length > 0;
+    el.vaultList.hidden = items.length === 0;
+    el.vaultList.innerHTML = "";
+
+    items.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = `vault-card${item.pinned ? " is-pinned" : ""}`;
+
+      // Top row: badges & date
+      const top = document.createElement("div");
+      top.className = "vault-card-top";
+
+      const badges = document.createElement("div");
+      badges.className = "vault-card-badges";
+
+      const typeBadge = document.createElement("span");
+      typeBadge.className = `vault-type-badge${item.type === "qa" ? " is-qa" : ""}`;
+      typeBadge.textContent = item.type === "qa" ? "Q&A" : "Note";
+      badges.appendChild(typeBadge);
+
+      const subjBadge = document.createElement("span");
+      subjBadge.className = "msg-pill";
+      subjBadge.textContent = item.subject;
+      badges.appendChild(subjBadge);
+
+      if (item.pinned) {
+        const pinBadge = document.createElement("span");
+        pinBadge.className = "msg-pill";
+        pinBadge.textContent = "Pinned";
+        badges.appendChild(pinBadge);
+      }
+
+      const dateEl = document.createElement("span");
+      dateEl.className = "usage-chip";
+      dateEl.textContent = new Date(item.updatedAt || item.createdAt).toLocaleDateString();
+
+      top.appendChild(badges);
+      top.appendChild(dateEl);
+      card.appendChild(top);
+
+      // Title / Question
+      const titleEl = document.createElement("h3");
+      titleEl.className = "vault-card-title";
+      titleEl.textContent = item.type === "qa" ? `Q: ${item.title}` : item.title;
+      card.appendChild(titleEl);
+
+      // Body / Answer (collapsible active recall for Q&A)
+      if (item.type === "qa") {
+        const isExpanded = state.vaultExpandedIds.has(item.id);
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "vault-qa-toggle";
+        toggleBtn.setAttribute("aria-expanded", String(isExpanded));
+        toggleBtn.textContent = isExpanded ? "Hide Answer" : "Show Answer";
+
+        const ansWrap = document.createElement("div");
+        ansWrap.className = "vault-qa-answer markdown-body";
+        ansWrap.hidden = !isExpanded;
+        if (isExpanded) {
+          ansWrap.innerHTML = renderSafeMarkdown(item.content);
+          enhanceCodeBlocks(ansWrap);
+          renderMathIn(ansWrap);
+        }
+
+        toggleBtn.addEventListener("click", () => {
+          const openNow = !state.vaultExpandedIds.has(item.id);
+          if (openNow) {
+            state.vaultExpandedIds.add(item.id);
+            ansWrap.innerHTML = renderSafeMarkdown(item.content);
+            enhanceCodeBlocks(ansWrap);
+            renderMathIn(ansWrap);
+          } else {
+            state.vaultExpandedIds.delete(item.id);
+          }
+          ansWrap.hidden = !openNow;
+          toggleBtn.textContent = openNow ? "Hide Answer" : "Show Answer";
+          toggleBtn.setAttribute("aria-expanded", String(openNow));
+        });
+
+        card.appendChild(toggleBtn);
+        card.appendChild(ansWrap);
+      } else {
+        const body = document.createElement("div");
+        body.className = "vault-card-body markdown-body";
+        body.innerHTML = renderSafeMarkdown(item.content);
+        enhanceCodeBlocks(body);
+        renderMathIn(body);
+        card.appendChild(body);
+      }
+
+      // Tags
+      if (item.tags && item.tags.length) {
+        const tagsRow = document.createElement("div");
+        tagsRow.className = "vault-tags";
+        item.tags.forEach((t) => {
+          const tag = document.createElement("span");
+          tag.className = "vault-tag";
+          tag.textContent = `#${t}`;
+          tagsRow.appendChild(tag);
+        });
+        card.appendChild(tagsRow);
+      }
+
+      // Footer actions
+      const footer = document.createElement("div");
+      footer.className = "vault-card-footer";
+
+      const act = document.createElement("div");
+      act.className = "vault-card-actions";
+
+      const pinBtn = document.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.className = `action-chip${item.pinned ? " is-pinned" : ""}`;
+      pinBtn.textContent = item.pinned ? "Unpin" : "Pin";
+      pinBtn.addEventListener("click", () => {
+        item.pinned = !item.pinned;
+        saveVault();
+        renderVault();
+      });
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "action-chip";
+      copyBtn.innerHTML = "<span>Copy</span>";
+      copyBtn.addEventListener("click", () => {
+        const txt = item.type === "qa" ? `Q: ${item.title}\n\nA: ${item.content}` : `# ${item.title}\n\n${item.content}`;
+        copyText(txt, copyBtn, "Copied!");
+      });
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "action-chip";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => openVaultModal(item.type, item, item.id));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "action-chip is-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => {
+        state.vault = state.vault.filter((x) => x.id !== item.id);
+        state.vaultExpandedIds.delete(item.id);
+        saveVault();
+        renderVault();
+      });
+
+      act.appendChild(pinBtn);
+      act.appendChild(copyBtn);
+      act.appendChild(editBtn);
+      act.appendChild(delBtn);
+
+      footer.appendChild(act);
+      card.appendChild(footer);
+      el.vaultList.appendChild(card);
+    });
+  }
+
+  function deriveReplyTitle(msg) {
+    const firstLine = (msg.rawMarkdown || "")
+      .split("\n")
+      .map((l) => l.replace(/^[#>*\s`-]+/, "").trim())
+      .find(Boolean);
+    if (firstLine) return firstLine.slice(0, 72);
+    return `${msg.presetLabel || "Study Note"} (${msg.subject || state.subject})`;
+  }
+
+  function exportVaultMarkdown() {
+    const items = getFilteredVaultItems();
+    if (!items.length) return;
+    const date = new Date().toISOString().slice(0, 10);
+    const lines = [
+      `# My B.Sc. Study Notes & Q&A Bank`,
+      `- **Exported:** ${date}`,
+      `- **Items:** ${items.length}`,
+      "",
+      "---",
+      "",
+    ];
+    items.forEach((item) => {
+      const tagStr = item.tags?.length ? ` · Tags: ${item.tags.map((t) => `#${t}`).join(" ")}` : "";
+      if (item.type === "qa") {
+        lines.push(`## Q: ${item.title}\n*${item.subject}${tagStr}*\n\n**Answer:**\n\n${item.content}\n\n---\n`);
+      } else {
+        lines.push(`## ${item.title}\n*${item.subject}${tagStr}*\n\n${item.content}\n\n---\n`);
+      }
+    });
+    triggerDownload(`bsc-notes-and-qa-${date}.md`, lines.join("\n"));
+  }
+
+  function backupVaultJson() {
+    if (!state.vault.length) return;
+    const date = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([JSON.stringify(state.vault, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `bsc-vault-backup-${date}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleVaultImport() {
+    const file = el.vaultImportInput.files?.[0];
+    el.vaultImportInput.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = JSON.parse(text);
+      if (!Array.isArray(imported)) throw new Error("Expected a JSON array of notes/Q&A items.");
+      const existingIds = new Set(state.vault.map((x) => x.id));
+      let added = 0;
+      imported.forEach((raw) => {
+        if (!raw || typeof raw.title !== "string" || typeof raw.content !== "string") return;
+        const id = typeof raw.id === "string" && !existingIds.has(raw.id)
+          ? raw.id
+          : `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        existingIds.add(id);
+        state.vault.push({
+          id,
+          type: raw.type === "qa" ? "qa" : "note",
+          subject: raw.subject || "General B.Sc.",
+          title: raw.title,
+          content: raw.content,
+          tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
+          pinned: Boolean(raw.pinned),
+          createdAt: raw.createdAt || new Date().toISOString(),
+          updatedAt: raw.updatedAt || new Date().toISOString(),
+        });
+        added += 1;
+      });
+      saveVault();
+      renderVault();
+      showAlert(`Imported ${added} item${added === 1 ? "" : "s"} into your Vault!`, "info", 3200);
+    } catch (err) {
+      showAlert(`Import failed: ${err.message}`, "error", 5000);
+    }
   }
 
   init();

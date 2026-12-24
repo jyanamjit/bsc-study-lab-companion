@@ -34,6 +34,12 @@ Anyone can open the live site, paste their own Gemini API key from Google AI Stu
   - **Accent Color:** 8 curated science-inspired swatches plus a custom hex color picker with automatic contrast calculation.
   - **Typography:** 6 body fonts (`Inter`, `DM Sans`, `Plus Jakarta Sans`, `Lexend`, `Source Serif 4`, `JetBrains Mono`), 5 heading fonts (`Instrument Serif`, `Newsreader`, `Space Grotesk`, `Plus Jakarta Sans`, `Inter`), font size slider (`13–18px`), and line spacing.
   - **Layout & Comfort:** Reading width (`Focused` / `Default` / `Wide` / `Full`), corner roundness (`Sharp` / `Balanced` / `Soft`), message style (`Cards` / `Outlined` / `Minimal`), UI density (`Compact` / `Default` / `Relaxed`), visibility toggles, and 1-click Reset. Visual preferences save locally in `localStorage` while API keys remain strictly in `sessionStorage`.
+- **My Notes & Q&A Vault** (private `localStorage` workspace tab)
+  - Switch between **Tutor Chat** and **My Notes & Q&A** anytime (with a live item counter badge).
+  - Save any tutor reply directly with **Save Note** or **Save Q&A**, or create/edit entries manually with Markdown, tables, code, and LaTeX math (`$...$`).
+  - **Active Recall Q&A Bank:** Answers collapse behind a **Show / Hide Answer** toggle (plus **Toggle all answers**) for viva and exam self-quizzing.
+  - Organize by **Subject**, **Type** (`All` / `Notes` / `Q&A Bank` / `Pinned`), **#tags**, and instant search.
+  - Export filtered/all items as formatted **Markdown (`.md`)**, download a **JSON backup (`.json`)**, and **Import (`.json`)** anytime across devices.
 
 ---
 

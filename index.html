@@ -334,140 +334,337 @@
         </div>
       </aside>
 
-      <!-- Main Chat & Workspace Area -->
+      <!-- Main Workspace Area -->
       <main class="main-pane" id="main-workspace">
-        <!-- Conversation Scroll Area -->
-        <div id="chat-scroll" class="chat-scroll" role="log" aria-live="polite" aria-label="Study conversation">
-          <!-- Welcome State (hidden once messages exist) -->
-          <section id="welcome-view" class="welcome-view">
-            <div class="welcome-inner">
-              <h1>Your focused B.Sc. study &amp; lab partner.</h1>
-              <p class="welcome-lead">
-                Paste your Gemini API key above, attach lecture PDFs or raw lab CSVs, and choose a workflow below. All calculations are verified in Python.
-              </p>
+        <!-- Workspace View Switcher -->
+        <nav class="workspace-tabs" aria-label="Workspace view">
+          <button
+            id="tab-chat-btn"
+            type="button"
+            class="workspace-tab is-active"
+            aria-current="page"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span>Tutor Chat</span>
+          </button>
+          <button
+            id="tab-vault-btn"
+            type="button"
+            class="workspace-tab"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+            <span>My Notes &amp; Q&amp;A</span>
+            <span id="vault-count-badge" class="tab-count-badge">0</span>
+          </button>
+        </nav>
 
-              <div class="preset-grid" role="group" aria-label="One-click study preset modes">
-                <button type="button" class="preset-card" data-preset="revision">
-                  <span class="preset-card-icon" aria-hidden="true">01</span>
-                  <span class="preset-card-title">5-Line Exam Revision</span>
-                  <span class="preset-card-desc">Crisp high-yield points, definitions, and exam formulas from any topic or PDF.</span>
+        <!-- VIEW 1: Tutor Chat -->
+        <div id="chat-view" class="chat-view">
+          <!-- Conversation Scroll Area -->
+          <div id="chat-scroll" class="chat-scroll" role="log" aria-live="polite" aria-label="Study conversation">
+            <!-- Welcome State (hidden once messages exist) -->
+            <section id="welcome-view" class="welcome-view">
+              <div class="welcome-inner">
+                <h1>Your focused B.Sc. study &amp; lab partner.</h1>
+                <p class="welcome-lead">
+                  Paste your Gemini API key above, attach lecture PDFs or raw lab CSVs, and choose a workflow below. Save any reply straight into <strong>My Notes &amp; Q&amp;A</strong>.
+                </p>
+
+                <div class="preset-grid" role="group" aria-label="One-click study preset modes">
+                  <button type="button" class="preset-card" data-preset="revision">
+                    <span class="preset-card-icon" aria-hidden="true">01</span>
+                    <span class="preset-card-title">5-Line Exam Revision</span>
+                    <span class="preset-card-desc">Crisp high-yield points, definitions, and exam formulas from any topic or PDF.</span>
+                  </button>
+
+                  <button type="button" class="preset-card" data-preset="viva">
+                    <span class="preset-card-icon" aria-hidden="true">02</span>
+                    <span class="preset-card-title">Viva Simulator</span>
+                    <span class="preset-card-desc">One external-examiner question at a time. Graded /10 with ideal answers.</span>
+                  </button>
+
+                  <button type="button" class="preset-card" data-preset="lab">
+                    <span class="preset-card-icon" aria-hidden="true">03</span>
+                    <span class="preset-card-title">Lab &amp; Data Analyzer</span>
+                    <span class="preset-card-desc">Python-computed means, SDs, calibration curves, troubleshooting &amp; reagent roles.</span>
+                  </button>
+
+                  <button type="button" class="preset-card" data-preset="seminar">
+                    <span class="preset-card-icon" aria-hidden="true">04</span>
+                    <span class="preset-card-title">Paper to Seminar</span>
+                    <span class="preset-card-desc">Structured Objective, Methodology, Results, Limitations &amp; Future Scope slides.</span>
+                  </button>
+
+                  <button type="button" class="preset-card" data-preset="simple">
+                    <span class="preset-card-icon" aria-hidden="true">05</span>
+                    <span class="preset-card-title">Explain Simply First</span>
+                    <span class="preset-card-desc">Intuitive everyday analogy first, then full B.Sc. exam-level rigor.</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Rendered Messages Container -->
+            <div id="messages-list" class="messages-list" hidden></div>
+          </div>
+
+          <!-- Sticky Bottom Composer -->
+          <div class="composer-dock">
+            <!-- Compact preset mode ribbon -->
+            <div class="preset-ribbon" role="tablist" aria-label="Study mode selector">
+              <button type="button" class="preset-chip" data-preset="revision" role="tab" aria-selected="false">
+                5-Line Revision
+              </button>
+              <button type="button" class="preset-chip" data-preset="viva" role="tab" aria-selected="false">
+                Viva Simulator
+              </button>
+              <button type="button" class="preset-chip" data-preset="lab" role="tab" aria-selected="false">
+                Lab &amp; Data Analyzer
+              </button>
+              <button type="button" class="preset-chip" data-preset="seminar" role="tab" aria-selected="false">
+                Paper to Seminar
+              </button>
+              <button type="button" class="preset-chip" data-preset="simple" role="tab" aria-selected="false">
+                Explain Simply First
+              </button>
+            </div>
+
+            <!-- Active mode context banner (shown for Viva or attached files) -->
+            <div id="mode-banner" class="mode-banner" hidden>
+              <span id="mode-banner-text"></span>
+              <button id="clear-mode-btn" type="button" class="text-action-btn">Clear mode</button>
+            </div>
+
+            <!-- Error / notification toast bar -->
+            <div id="alert-banner" class="alert-banner" role="alert" hidden>
+              <span id="alert-banner-text"></span>
+              <button id="alert-close-btn" type="button" class="icon-btn-tiny" aria-label="Dismiss message">×</button>
+            </div>
+
+            <form id="chat-form" class="composer-form" novalidate>
+              <button
+                id="quick-attach-btn"
+                type="button"
+                class="icon-btn composer-attach-btn"
+                aria-label="Attach PDF, CSV, TXT, or MD file"
+                title="Attach .pdf, .csv, .txt, or .md file"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+                <span id="attach-count-badge" class="attach-badge" hidden>0</span>
+              </button>
+
+              <label for="prompt-input" class="sr-only">Message your B.Sc. tutor</label>
+              <textarea
+                id="prompt-input"
+                class="composer-textarea"
+                rows="1"
+                placeholder="Ask a B.Sc. question, paste lab readings, or click a preset mode above..."
+              ></textarea>
+
+              <button
+                id="stop-btn"
+                type="button"
+                class="btn btn-danger btn-send"
+                hidden
+              >
+                Stop
+              </button>
+              <button
+                id="send-btn"
+                type="submit"
+                class="btn btn-primary btn-send"
+                aria-label="Send message"
+              >
+                <span>Send</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="22" y1="2" x2="11" y2="13" />
+                  <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                </svg>
+              </button>
+            </form>
+
+            <div class="composer-meta">
+              <span id="session-indicator">New session · Enter to send, Shift+Enter for newline</span>
+              <span id="context-badge" class="context-badge">Subject: General B.Sc.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 2: My Notes & Q&A Vault (Private Local Storage) -->
+        <section id="vault-view" class="vault-view" aria-label="My Notes and Q&A Vault" hidden>
+          <div class="vault-inner">
+            <div class="vault-header">
+              <div>
+                <h2 class="vault-title">My Notes &amp; Q&amp;A Vault</h2>
+                <p class="vault-subtitle">
+                  Stored privately in your browser (<code>localStorage</code>). Organize notes, viva questions &amp; answers, pin exam favorites, and export backups anytime.
+                </p>
+              </div>
+              <div class="vault-header-actions">
+                <button id="vault-add-note-btn" type="button" class="btn btn-primary btn-sm">
+                  + New Note
                 </button>
-
-                <button type="button" class="preset-card" data-preset="viva">
-                  <span class="preset-card-icon" aria-hidden="true">02</span>
-                  <span class="preset-card-title">Viva Simulator</span>
-                  <span class="preset-card-desc">One external-examiner question at a time. Graded /10 with ideal answers.</span>
-                </button>
-
-                <button type="button" class="preset-card" data-preset="lab">
-                  <span class="preset-card-icon" aria-hidden="true">03</span>
-                  <span class="preset-card-title">Lab &amp; Data Analyzer</span>
-                  <span class="preset-card-desc">Python-computed means, SDs, calibration curves, troubleshooting &amp; reagent roles.</span>
-                </button>
-
-                <button type="button" class="preset-card" data-preset="seminar">
-                  <span class="preset-card-icon" aria-hidden="true">04</span>
-                  <span class="preset-card-title">Paper to Seminar</span>
-                  <span class="preset-card-desc">Structured Objective, Methodology, Results, Limitations &amp; Future Scope slides.</span>
-                </button>
-
-                <button type="button" class="preset-card" data-preset="simple">
-                  <span class="preset-card-icon" aria-hidden="true">05</span>
-                  <span class="preset-card-title">Explain Simply First</span>
-                  <span class="preset-card-desc">Intuitive everyday analogy first, then full B.Sc. exam-level rigor.</span>
+                <button id="vault-add-qa-btn" type="button" class="btn btn-secondary btn-sm">
+                  + New Q&amp;A
                 </button>
               </div>
             </div>
-          </section>
 
-          <!-- Rendered Messages Container -->
-          <div id="messages-list" class="messages-list" hidden></div>
-        </div>
+            <!-- Filter & Search Toolbar -->
+            <div class="vault-toolbar">
+              <div class="vault-type-tabs" role="tablist" aria-label="Filter saved items">
+                <button type="button" class="preset-chip is-active" data-vault-type="all" role="tab" aria-selected="true">All</button>
+                <button type="button" class="preset-chip" data-vault-type="note" role="tab" aria-selected="false">Notes</button>
+                <button type="button" class="preset-chip" data-vault-type="qa" role="tab" aria-selected="false">Q&amp;A Bank</button>
+                <button type="button" class="preset-chip" data-vault-type="pinned" role="tab" aria-selected="false">Pinned</button>
+              </div>
 
-        <!-- Sticky Bottom Composer -->
-        <div class="composer-dock">
-          <!-- Compact preset mode ribbon -->
-          <div class="preset-ribbon" role="tablist" aria-label="Study mode selector">
-            <button type="button" class="preset-chip" data-preset="revision" role="tab" aria-selected="false">
-              5-Line Revision
-            </button>
-            <button type="button" class="preset-chip" data-preset="viva" role="tab" aria-selected="false">
-              Viva Simulator
-            </button>
-            <button type="button" class="preset-chip" data-preset="lab" role="tab" aria-selected="false">
-              Lab &amp; Data Analyzer
-            </button>
-            <button type="button" class="preset-chip" data-preset="seminar" role="tab" aria-selected="false">
-              Paper to Seminar
-            </button>
-            <button type="button" class="preset-chip" data-preset="simple" role="tab" aria-selected="false">
-              Explain Simply First
-            </button>
+              <div class="vault-filters">
+                <label for="vault-search-input" class="sr-only">Search notes and Q&amp;A</label>
+                <input
+                  id="vault-search-input"
+                  type="search"
+                  class="vault-search"
+                  placeholder="Search title, question, answer or #tag..."
+                />
+                <label for="vault-subject-filter" class="sr-only">Filter by subject</label>
+                <select id="vault-subject-filter" class="select-input vault-select">
+                  <option value="all">All Subjects</option>
+                  <option value="General B.Sc.">General B.Sc.</option>
+                  <option value="Biotechnology & Life Sciences">Biotechnology &amp; Life Sciences</option>
+                  <option value="Chemistry">Chemistry</option>
+                  <option value="Physics">Physics</option>
+                  <option value="Computer Science & Data">Computer Science &amp; Data</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Export / Backup Strip -->
+            <div class="vault-utility-bar">
+              <span id="vault-stats-label" class="micro-note">0 items saved locally</span>
+              <div class="vault-utility-actions">
+                <button id="vault-reveal-all-btn" type="button" class="text-action-btn">Toggle all answers</button>
+                <button id="vault-export-md-btn" type="button" class="btn btn-ghost btn-sm" disabled>Export (.md)</button>
+                <button id="vault-backup-json-btn" type="button" class="btn btn-ghost btn-sm" disabled>Backup (.json)</button>
+                <label class="btn btn-ghost btn-sm vault-import-label" title="Restore notes from a JSON backup">
+                  Import (.json)
+                  <input id="vault-import-input" type="file" accept=".json,application/json" hidden />
+                </label>
+              </div>
+            </div>
+
+            <!-- Cards List -->
+            <div id="vault-list" class="vault-list" aria-live="polite"></div>
+
+            <!-- Empty State -->
+            <div id="vault-empty" class="vault-empty">
+              <h3>No saved notes or Q&amp;A cards yet</h3>
+              <p>
+                Click <strong>+ New Note</strong> or <strong>+ New Q&amp;A</strong> above, or click <strong>Save Note</strong> / <strong>Save Q&amp;A</strong> on any reply in Tutor Chat to build your personal exam bank.
+              </p>
+            </div>
           </div>
-
-          <!-- Active mode context banner (shown for Viva or attached files) -->
-          <div id="mode-banner" class="mode-banner" hidden>
-            <span id="mode-banner-text"></span>
-            <button id="clear-mode-btn" type="button" class="text-action-btn">Clear mode</button>
-          </div>
-
-          <!-- Error / notification toast bar -->
-          <div id="alert-banner" class="alert-banner" role="alert" hidden>
-            <span id="alert-banner-text"></span>
-            <button id="alert-close-btn" type="button" class="icon-btn-tiny" aria-label="Dismiss message">×</button>
-          </div>
-
-          <form id="chat-form" class="composer-form" novalidate>
-            <button
-              id="quick-attach-btn"
-              type="button"
-              class="icon-btn composer-attach-btn"
-              aria-label="Attach PDF, CSV, TXT, or MD file"
-              title="Attach .pdf, .csv, .txt, or .md file"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
-              <span id="attach-count-badge" class="attach-badge" hidden>0</span>
-            </button>
-
-            <label for="prompt-input" class="sr-only">Message your B.Sc. tutor</label>
-            <textarea
-              id="prompt-input"
-              class="composer-textarea"
-              rows="1"
-              placeholder="Ask a B.Sc. question, paste lab readings, or click a preset mode above..."
-            ></textarea>
-
-            <button
-              id="stop-btn"
-              type="button"
-              class="btn btn-danger btn-send"
-              hidden
-            >
-              Stop
-            </button>
-            <button
-              id="send-btn"
-              type="submit"
-              class="btn btn-primary btn-send"
-              aria-label="Send message"
-            >
-              <span>Send</span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
-              </svg>
-            </button>
-          </form>
-
-          <div class="composer-meta">
-            <span id="session-indicator">New session · Enter to send, Shift+Enter for newline</span>
-            <span id="context-badge" class="context-badge">Subject: General B.Sc.</span>
-          </div>
-        </div>
+        </section>
       </main>
     </div>
+  </div>
+
+  <!-- Add / Edit Note or Q&A Modal -->
+  <div id="vault-modal-backdrop" class="settings-backdrop" hidden></div>
+  <div
+    id="vault-modal"
+    class="vault-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="vault-modal-title"
+    hidden
+  >
+    <form id="vault-form" class="vault-form" novalidate>
+      <div class="settings-header">
+        <div>
+          <h2 id="vault-modal-title">Add Study Note</h2>
+          <p class="settings-subtitle">Supports Markdown, tables, code &amp; LaTeX math ($...$)</p>
+        </div>
+        <button id="vault-modal-close-btn" class="icon-btn" type="button" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="vault-modal-body">
+        <div class="vault-modal-row">
+          <div class="settings-row-field">
+            <label for="vault-item-type" class="sub-label">Item Type</label>
+            <select id="vault-item-type" class="select-input">
+              <option value="note">Study Note</option>
+              <option value="qa">Q&amp;A Card (Active Recall)</option>
+            </select>
+          </div>
+          <div class="settings-row-field">
+            <label for="vault-item-subject" class="sub-label">Subject</label>
+            <select id="vault-item-subject" class="select-input">
+              <option value="General B.Sc.">General B.Sc.</option>
+              <option value="Biotechnology & Life Sciences">Biotechnology &amp; Life Sciences</option>
+              <option value="Chemistry">Chemistry</option>
+              <option value="Physics">Physics</option>
+              <option value="Computer Science & Data">Computer Science &amp; Data</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-row-field">
+          <label id="vault-item-title-label" for="vault-item-title" class="sub-label">Note Title</label>
+          <input
+            id="vault-item-title"
+            type="text"
+            class="vault-text-input"
+            placeholder="e.g., Michaelis-Menten Kinetics Summary"
+            required
+          />
+        </div>
+
+        <div class="settings-row-field">
+          <label id="vault-item-content-label" for="vault-item-content" class="sub-label">Note Content (Markdown / LaTeX)</label>
+          <textarea
+            id="vault-item-content"
+            class="vault-textarea"
+            rows="8"
+            placeholder="Write your lecture notes, formulas ($v = \frac{V_{max}[S]}{K_m + [S]}$), or key exam points..."
+            required
+          ></textarea>
+        </div>
+
+        <div class="vault-modal-row">
+          <div class="settings-row-field">
+            <label for="vault-item-tags" class="sub-label">Tags (comma-separated)</label>
+            <input
+              id="vault-item-tags"
+              type="text"
+              class="vault-text-input"
+              placeholder="e.g., unit-2, viva, enzymes"
+            />
+          </div>
+          <label class="toggle-row vault-pin-toggle">
+            <span>Pin to top</span>
+            <input id="vault-item-pinned" type="checkbox" />
+          </label>
+        </div>
+      </div>
+
+      <div class="vault-modal-footer">
+        <button id="vault-modal-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+        <button id="vault-modal-save-btn" type="submit" class="btn btn-primary">Save Item</button>
+      </div>
+    </form>
   </div>
 
   <!-- Appearance & Settings Slide-Over Drawer -->
