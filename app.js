@@ -1223,10 +1223,10 @@
         showAlert(
           "Could not reach Google's Gemini API (network/CORS blocked). Check your internet connection, disable any ad-blocker/extension blocking generativelanguage.googleapis.com, or try refreshing the page.",
           "error",
-          10000
+          0
         );
       } else {
-        showAlert(err.message || "Request failed. Please check your API key and connection.", "error", 9000);
+        showAlert(err.message || "Request failed. Please check your API key and connection.", "error", 0);
       }
       // Restore files if user wants to resend easily on error
       if (attachedNow.length && !state.files.length) {
