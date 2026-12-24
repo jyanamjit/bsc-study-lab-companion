@@ -281,7 +281,7 @@
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
               <span class="dropzone-title">Drop files or browse</span>
-              <span class="dropzone-sub">.pdf, .csv, .txt, .md · up to 10 MB each</span>
+              <span class="dropzone-sub">.pdf, .csv, .txt, .md · up to 20 MB · saved locally</span>
             </div>
 
             <ul id="file-list" class="file-list" aria-live="polite"></ul>
@@ -504,7 +504,7 @@
               <div>
                 <h2 class="vault-title">My Notes &amp; Q&amp;A Vault</h2>
                 <p class="vault-subtitle">
-                  Stored privately in your browser (<code>localStorage</code>). Organize notes, viva questions &amp; answers, pin exam favorites, and export backups anytime.
+                  Stored privately in your browser (<code>localStorage</code> for notes/Q&amp;A &amp; <code>IndexedDB</code> for PDFs/files). Organize notes, viva cards, and PDFs across reloads.
                 </p>
               </div>
               <div class="vault-header-actions">
@@ -513,6 +513,9 @@
                 </button>
                 <button id="vault-add-qa-btn" type="button" class="btn btn-secondary btn-sm">
                   + New Q&amp;A
+                </button>
+                <button id="vault-add-file-btn" type="button" class="btn btn-secondary btn-sm">
+                  + Store PDF / File
                 </button>
               </div>
             </div>
@@ -523,6 +526,7 @@
                 <button type="button" class="preset-chip is-active" data-vault-type="all" role="tab" aria-selected="true">All</button>
                 <button type="button" class="preset-chip" data-vault-type="note" role="tab" aria-selected="false">Notes</button>
                 <button type="button" class="preset-chip" data-vault-type="qa" role="tab" aria-selected="false">Q&amp;A Bank</button>
+                <button type="button" class="preset-chip" data-vault-type="file" role="tab" aria-selected="false">PDFs &amp; Files</button>
                 <button type="button" class="preset-chip" data-vault-type="pinned" role="tab" aria-selected="false">Pinned</button>
               </div>
 

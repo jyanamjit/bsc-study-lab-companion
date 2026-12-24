@@ -10,7 +10,9 @@
   const STORAGE_KEY_API = "bsc_companion_gemini_api_key";
   const STORAGE_KEY_APPEARANCE = "bsc_companion_appearance_v1";
   const STORAGE_KEY_VAULT = "bsc_companion_vault_v1";
-  const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file
+  const FILE_DB_NAME = "bsc_companion_files_db";
+  const FILE_STORE_NAME = "files";
+  const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB per file
 
   const DEFAULT_APPEARANCE = {
     themeMode: "light",              // "light" | "dark" | "system"
@@ -178,6 +180,7 @@
 
     vaultAddNoteBtn: document.getElementById("vault-add-note-btn"),
     vaultAddQaBtn: document.getElementById("vault-add-qa-btn"),
+    vaultAddFileBtn: document.getElementById("vault-add-file-btn"),
     vaultSearchInput: document.getElementById("vault-search-input"),
     vaultSubjectFilter: document.getElementById("vault-subject-filter"),
     vaultStatsLabel: document.getElementById("vault-stats-label"),
@@ -275,6 +278,7 @@
 
     initAppearance();
     initVault();
+    initFileStore();
     initApiKey();
     bindEvents();
     bindVaultEvents();
@@ -811,9 +815,11 @@
     if (!preset) return;
     setActivePreset(presetId);
 
+    const hasAttached = state.files.some((f) => f.attached);
+
     // If user clicked Viva Simulator and hasn't started typing, populate or trigger Question 1
     if (presetId === "viva" && !el.promptInput.value.trim()) {
-      const promptToUse = state.files.length ? preset.promptWithFiles : preset.starterPrompt;
+      const promptToUse = hasAttached ? preset.promptWithFiles : preset.starterPrompt;
       if (state.apiKey) {
         handleSend(promptToUse);
         return;
@@ -826,7 +832,7 @@
     }
 
     // If files are already attached, trigger immediately when key is present
-    if (state.files.length > 0 && preset.autoSendWithFiles && !el.promptInput.value.trim()) {
+    if (hasAttached && preset.autoSendWithFiles && !el.promptInput.value.trim()) {
       if (state.apiKey) {
         handleSend(preset.promptWithFiles);
         return;
@@ -838,7 +844,7 @@
     }
 
     // Helpful nudge when Lab mode clicked without files or text
-    if (presetId === "lab" && !state.files.length && !el.promptInput.value.trim()) {
+    if (presetId === "lab" && !hasAttached && !el.promptInput.value.trim()) {
       el.promptInput.placeholder =
         "Paste CSV/readings here, attach a file, or click 'Try sample CSV' in the sidebar...";
     }
@@ -849,42 +855,180 @@
   /* ------------------------------------------------------------------------
      File Handling (.pdf, .csv, .txt, .md)
      ------------------------------------------------------------------------ */
-  function loadSampleCsv() {
-    if (state.files.some((f) => f.name === SAMPLE_CSV_NAME)) {
-      showAlert("Sample enzyme kinetics CSV is already attached.", "info", 2400);
+  function openFileDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(FILE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(FILE_STORE_NAME)) {
+          db.createObjectStore(FILE_STORE_NAME, { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+    });
+  }
+
+  async function idbGetAllFiles() {
+    const db = await openFileDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(FILE_STORE_NAME, "readonly");
+      const req = tx.objectStore(FILE_STORE_NAME).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbPutFile(record) {
+    const db = await openFileDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(FILE_STORE_NAME, "readwrite");
+      tx.objectStore(FILE_STORE_NAME).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function idbDeleteFile(id) {
+    const db = await openFileDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(FILE_STORE_NAME, "readwrite");
+      tx.objectStore(FILE_STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function initFileStore() {
+    try {
+      const records = await idbGetAllFiles();
+      records.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      state.files = records.map((rec) => ({
+        ...rec,
+        attached: false,
+        sentInChat: false,
+        base64: null, // encoded lazily only when sending to API
+      }));
+    } catch {
+      // Fallback: keep in-memory only (e.g., strict private browsing / file:// restrictions)
+    }
+    renderFileList();
+    updateVaultBadge();
+    if (state.activeView === "vault") renderVault();
+  }
+
+  function toStoredFileRecord(item) {
+    return {
+      id: item.id,
+      name: item.name,
+      mime: item.mime,
+      size: item.size,
+      kind: item.kind,
+      subject: item.subject || state.subject,
+      blob: item.blob || null,
+      text: item.kind === "text" ? item.text : null,
+      extractedText: item.extractedText || null,
+      pages: item.pages || null,
+      createdAt: item.createdAt || new Date().toISOString(),
+    };
+  }
+
+  function openStoredFile(file, forceDownload = false) {
+    let blob = file.blob;
+    if (!blob) {
+      if (file.kind === "text" && typeof file.text === "string") {
+        blob = new Blob([file.text], { type: file.mime || "text/plain" });
+      } else if (file.base64) {
+        blob = new Blob([base64ToUint8Array(file.base64)], { type: file.mime || "application/pdf" });
+      }
+    }
+    if (!blob) {
+      showAlert(`Could not open "${file.name}" — file bytes unavailable.`, "warn", 4000);
       return;
     }
-    state.files.push({
+    const url = URL.createObjectURL(blob);
+    if (forceDownload || file.kind !== "pdf") {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  }
+
+  async function removeStoredFile(id) {
+    state.files = state.files.filter((x) => x.id !== id);
+    try {
+      await idbDeleteFile(id);
+    } catch {
+      // Ignore if running in-memory only
+    }
+    renderFileList();
+    updateVaultBadge();
+    if (state.activeView === "vault") renderVault();
+  }
+
+  async function loadSampleCsv() {
+    const existing = state.files.find((f) => f.name === SAMPLE_CSV_NAME);
+    if (existing) {
+      existing.attached = true;
+      renderFileList();
+      setActivePreset("lab");
+      el.promptInput.focus();
+      toggleSidebar(false);
+      showAlert("Sample enzyme kinetics CSV re-attached!", "info", 2400);
+      return;
+    }
+    const blob = new Blob([SAMPLE_CSV_CONTENT], { type: "text/csv" });
+    const item = {
       id: `sample-${Date.now()}`,
       name: SAMPLE_CSV_NAME,
       mime: "text/csv",
-      size: new Blob([SAMPLE_CSV_CONTENT]).size,
+      size: blob.size,
       kind: "text",
+      subject: state.subject,
+      blob,
       text: SAMPLE_CSV_CONTENT,
-    });
+      attached: true,
+      sentInChat: false,
+      createdAt: new Date().toISOString(),
+    };
+    state.files.unshift(item);
+    idbPutFile(toStoredFileRecord(item)).catch(() => {});
     renderFileList();
+    updateVaultBadge();
     setActivePreset("lab");
     el.promptInput.value =
       "Calculate mean, SD, and SEM for each substrate concentration, fit a Michaelis-Menten curve (estimate Vmax and Km) using Python scipy.optimize.curve_fit, plot the curve with error bars, and explain the biochemical significance.";
     autoResizeTextarea();
     el.promptInput.focus();
     toggleSidebar(false);
-    showAlert("Loaded sample enzyme kinetics dataset! Press Send to run Python analysis.", "info", 3800);
+    showAlert("Loaded & saved sample enzyme kinetics dataset! Press Send to run Python analysis.", "info", 3800);
   }
 
-  async function handleFilesSelected(fileObjs) {
+  async function handleFilesSelected(fileObjs, options = {}) {
     hideAlert();
     const allowedExt = [".pdf", ".csv", ".txt", ".md"];
+    let savedCount = 0;
 
     for (const file of fileObjs) {
-      const lower = file.name.toLowerCase();
+      const lower = (file.name || "").toLowerCase();
       const validExt = allowedExt.some((ext) => lower.endsWith(ext));
       if (!validExt) {
         showAlert(`Unsupported file "${file.name}". Please upload .pdf, .csv, .txt, or .md files.`, "warn", 4500);
         continue;
       }
       if (file.size > MAX_FILE_BYTES) {
-        showAlert(`"${file.name}" exceeds the 10 MB browser upload limit.`, "warn", 4500);
+        showAlert(`"${file.name}" exceeds the 20 MB browser upload limit.`, "warn", 5000);
         continue;
       }
 
@@ -892,46 +1036,79 @@
       try {
         if (lower.endsWith(".pdf")) {
           const arrayBuffer = await file.arrayBuffer();
+          const blob = new Blob([arrayBuffer], { type: "application/pdf" });
           const base64 = arrayBufferToBase64(arrayBuffer);
-          // Also lazily extract text if PDF.js is available (used for Antigravity Agent mode)
           const item = {
             id,
             name: file.name,
             mime: "application/pdf",
             size: file.size,
             kind: "pdf",
+            subject: state.subject,
+            blob,
             base64,
             extractedText: null,
             pages: null,
+            attached: options.attach !== false,
+            sentInChat: false,
+            createdAt: new Date().toISOString(),
           };
-          state.files.push(item);
+          state.files.unshift(item);
+          savedCount += 1;
+          await idbPutFile(toStoredFileRecord(item)).catch(() => {
+            showAlert("Saved for this session (browser blocked persistent IndexedDB storage).", "warn", 4500);
+          });
           renderFileList();
+          updateVaultBadge();
+          if (state.activeView === "vault") renderVault();
 
-          // Attempt client-side PDF text extraction in background so switching to Antigravity mode is instant
+          // Attempt client-side PDF text extraction in background (used for Antigravity Agent mode & search)
           extractPdfText(arrayBuffer.slice(0))
             .then(({ text, pages }) => {
               item.extractedText = text;
               item.pages = pages;
+              idbPutFile(toStoredFileRecord(item)).catch(() => {});
               renderFileList();
+              if (state.activeView === "vault") renderVault();
             })
             .catch(() => {
-              // Still works natively in Gemini Helium mode
+              // Native PDF reading in Gemini Helium mode still works without PDF.js text extraction
             });
         } else {
           const text = await file.text();
-          state.files.push({
+          const mime = lower.endsWith(".csv") ? "text/csv" : lower.endsWith(".md") ? "text/markdown" : "text/plain";
+          const blob = new Blob([text], { type: mime });
+          const item = {
             id,
             name: file.name,
-            mime: lower.endsWith(".csv") ? "text/csv" : lower.endsWith(".md") ? "text/markdown" : "text/plain",
+            mime,
             size: file.size,
             kind: "text",
+            subject: state.subject,
+            blob,
             text,
-          });
+            attached: options.attach !== false,
+            sentInChat: false,
+            createdAt: new Date().toISOString(),
+          };
+          state.files.unshift(item);
+          savedCount += 1;
+          await idbPutFile(toStoredFileRecord(item)).catch(() => {});
           renderFileList();
+          updateVaultBadge();
+          if (state.activeView === "vault") renderVault();
         }
       } catch (err) {
-        showAlert(`Could not read "${file.name}": ${err.message}`, "error", 5000);
+        showAlert(`Could not read "${file.name}": ${err.message}`, "error", 0);
       }
+    }
+
+    if (savedCount > 0) {
+      showAlert(
+        `Saved ${savedCount} file${savedCount === 1 ? "" : "s"} locally to your browser (IndexedDB).`,
+        "info",
+        3000
+      );
     }
   }
 
@@ -939,7 +1116,13 @@
     if (!window.pdfjsLib) {
       throw new Error("PDF.js not loaded");
     }
-    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let pdf;
+    try {
+      pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    } catch {
+      // Fallback without Web Worker (helps under restrictive file:// or CSP environments)
+      pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer, disableWorker: true }).promise;
+    }
     const maxPages = Math.min(pdf.numPages, 60);
     const chunks = [];
     for (let i = 1; i <= maxPages; i += 1) {
@@ -955,7 +1138,18 @@
     el.fileList.innerHTML = "";
     state.files.forEach((f) => {
       const li = document.createElement("li");
-      li.className = "file-item";
+      li.className = `file-item${f.attached ? " is-attached" : ""}`;
+
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.className = "file-check";
+      check.checked = Boolean(f.attached);
+      check.title = f.attached ? "Attached to next message (click to unattach)" : "Saved locally (click to attach to next message)";
+      check.setAttribute("aria-label", `Attach ${f.name} to next message`);
+      check.addEventListener("change", () => {
+        f.attached = check.checked;
+        renderFileList();
+      });
 
       const meta = document.createElement("div");
       meta.className = "file-item-meta";
@@ -968,29 +1162,43 @@
       const sub = document.createElement("span");
       sub.className = "file-item-sub";
       const sizeStr = formatBytes(f.size);
-      sub.textContent = f.kind === "pdf" && f.pages ? `${sizeStr} · ${f.pages} pg` : sizeStr;
+      const statusTag = f.attached ? " · attached" : f.sentInChat ? " · in chat" : " · saved";
+      sub.textContent = (f.kind === "pdf" && f.pages ? `${sizeStr} · ${f.pages} pg` : sizeStr) + statusTag;
 
       meta.appendChild(name);
       meta.appendChild(sub);
 
+      const actions = document.createElement("div");
+      actions.className = "file-item-actions";
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "file-open-btn";
+      openBtn.title = f.kind === "pdf" ? `Open ${f.name}` : `Download ${f.name}`;
+      openBtn.setAttribute("aria-label", `Open ${f.name}`);
+      openBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
+      openBtn.addEventListener("click", () => openStoredFile(f, false));
+
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "file-remove-btn";
-      rm.setAttribute("aria-label", `Remove ${f.name}`);
+      rm.title = `Delete ${f.name} from browser storage`;
+      rm.setAttribute("aria-label", `Delete ${f.name}`);
       rm.textContent = "×";
-      rm.addEventListener("click", () => {
-        state.files = state.files.filter((x) => x.id !== f.id);
-        renderFileList();
-      });
+      rm.addEventListener("click", () => removeStoredFile(f.id));
 
+      actions.appendChild(openBtn);
+      actions.appendChild(rm);
+
+      li.appendChild(check);
       li.appendChild(meta);
-      li.appendChild(rm);
+      li.appendChild(actions);
       el.fileList.appendChild(li);
     });
 
-    const count = state.files.length;
-    el.attachCountBadge.hidden = count === 0;
-    el.attachCountBadge.textContent = String(count);
+    const attachedCount = state.files.filter((f) => f.attached).length;
+    el.attachCountBadge.hidden = attachedCount === 0;
+    el.attachCountBadge.textContent = String(attachedCount);
   }
 
   /* ------------------------------------------------------------------------
@@ -1110,17 +1318,17 @@
     }
 
     const rawText = typeof overrideText === "string" ? overrideText : el.promptInput.value.trim();
-    const attachedNow = [...state.files];
+    const attachedNow = state.files.filter((f) => f.attached);
 
     if (!rawText && !attachedNow.length) {
-      showAlert("Type a question or attach a study/lab file to get started.", "warn", 3200);
+      showAlert("Type a question or check/attach a saved study or lab file first.", "warn", 3500);
       return;
     }
 
     const preset = state.activePreset ? PRESETS[state.activePreset] : null;
     const promptText = rawText || (preset ? preset.promptWithFiles : "Please analyze the attached file(s) clearly for a B.Sc. student.");
 
-    // Clear composer & attached staging list (files stay attached to this turn's message)
+    // Clear composer text (saved files remain in IndexedDB & sidebar)
     if (typeof overrideText !== "string") {
       el.promptInput.value = "";
       autoResizeTextarea();
@@ -1137,20 +1345,29 @@
     };
 
     state.messages.push(userMsg);
-    state.files = [];
-    renderFileList();
     renderConversation();
     setLoading(true);
 
-    // If Antigravity mode and a PDF was just added without extracted text yet, try once before calling
-    if (state.engine === "antigravity") {
-      for (const f of attachedNow) {
-        if (f.kind === "pdf" && !f.extractedText) {
+    // Ensure PDFs reloaded from IndexedDB have base64 (for Helium) or extracted text (for Antigravity)
+    for (const f of attachedNow) {
+      if (f.kind === "pdf") {
+        if (state.engine === "helium" && !f.base64 && f.blob) {
           try {
-            const bytes = base64ToUint8Array(f.base64);
-            const parsed = await extractPdfText(bytes.buffer);
+            const buf = await f.blob.arrayBuffer();
+            f.base64 = arrayBufferToBase64(buf);
+          } catch {
+            setLoading(false);
+            showAlert(`Could not prepare "${f.name}" for upload. Try removing and re-uploading it.`, "error", 0);
+            return;
+          }
+        }
+        if (state.engine === "antigravity" && !f.extractedText) {
+          try {
+            const buf = f.blob ? await f.blob.arrayBuffer() : base64ToUint8Array(f.base64).buffer;
+            const parsed = await extractPdfText(buf.slice(0));
             f.extractedText = parsed.text;
             f.pages = parsed.pages;
+            idbPutFile(toStoredFileRecord(f)).catch(() => {});
           } catch {
             // Continue with graceful fallback message
           }
@@ -1184,6 +1401,13 @@
       }
 
       updateKeyStatusUI(false);
+
+      // Mark sent files as in-chat & uncheck so follow-up turns don't re-upload megabytes
+      attachedNow.forEach((f) => {
+        f.attached = false;
+        f.sentInChat = true;
+      });
+      renderFileList();
 
       if (data.id) {
         state.previousInteractionId = data.id;
@@ -1228,11 +1452,11 @@
       } else {
         showAlert(err.message || "Request failed. Please check your API key and connection.", "error", 0);
       }
-      // Restore files if user wants to resend easily on error
-      if (attachedNow.length && !state.files.length) {
-        state.files = attachedNow;
-        renderFileList();
-      }
+      // Keep failed attachments checked so user can retry with 1 click
+      attachedNow.forEach((f) => {
+        f.attached = true;
+      });
+      renderFileList();
     } finally {
       setLoading(false);
       state.abortController = null;
@@ -1681,7 +1905,10 @@
       state.abortController.abort();
     }
     state.messages = [];
-    state.files = [];
+    state.files.forEach((f) => {
+      f.attached = false;
+      f.sentInChat = false;
+    });
     state.previousInteractionId = null;
     state.environmentId = null;
     renderFileList();
@@ -1905,10 +2132,11 @@
   }
 
   function updateVaultBadge() {
-    const count = state.vault.length;
-    if (el.vaultCountBadge) el.vaultCountBadge.textContent = String(count);
-    if (el.vaultExportMdBtn) el.vaultExportMdBtn.disabled = count === 0;
-    if (el.vaultBackupJsonBtn) el.vaultBackupJsonBtn.disabled = count === 0;
+    const notesQaCount = state.vault.length;
+    const totalCount = notesQaCount + state.files.length;
+    if (el.vaultCountBadge) el.vaultCountBadge.textContent = String(totalCount);
+    if (el.vaultExportMdBtn) el.vaultExportMdBtn.disabled = notesQaCount === 0;
+    if (el.vaultBackupJsonBtn) el.vaultBackupJsonBtn.disabled = notesQaCount === 0;
   }
 
   function switchWorkspaceView(view) {
@@ -1934,6 +2162,7 @@
 
     el.vaultAddNoteBtn.addEventListener("click", () => openVaultModal("note"));
     el.vaultAddQaBtn.addEventListener("click", () => openVaultModal("qa"));
+    el.vaultAddFileBtn.addEventListener("click", () => el.fileInput.click());
 
     el.vaultModalCloseBtn.addEventListener("click", closeVaultModal);
     el.vaultModalCancelBtn.addEventListener("click", closeVaultModal);
@@ -2071,6 +2300,7 @@
   }
 
   function getFilteredVaultItems() {
+    if (state.vaultFilterType === "file") return [];
     return state.vault
       .filter((item) => {
         if (state.vaultFilterType === "note" && item.type !== "note") return false;
@@ -2089,21 +2319,130 @@
       });
   }
 
+  function getFilteredStoredFiles() {
+    if (state.vaultFilterType === "note" || state.vaultFilterType === "qa" || state.vaultFilterType === "pinned") {
+      return [];
+    }
+    return state.files.filter((f) => {
+      if (state.vaultFilterSubject !== "all" && (f.subject || "General B.Sc.") !== state.vaultFilterSubject) return false;
+      if (state.vaultSearch) {
+        const hay = [f.name, f.subject || "", f.extractedText || "", f.text || ""].join(" ").toLowerCase();
+        if (!hay.includes(state.vaultSearch)) return false;
+      }
+      return true;
+    });
+  }
+
   function renderVault() {
     const items = getFilteredVaultItems();
-    const total = state.vault.length;
+    const files = getFilteredStoredFiles();
     const notesCount = state.vault.filter((x) => x.type === "note").length;
     const qaCount = state.vault.filter((x) => x.type === "qa").length;
+    const filesCount = state.files.length;
+    const total = notesCount + qaCount + filesCount;
+    const shown = items.length + files.length;
 
     el.vaultStatsLabel.textContent =
       total === 0
         ? "0 items saved locally"
-        : `Showing ${items.length} of ${total} · ${notesCount} note${notesCount === 1 ? "" : "s"}, ${qaCount} Q&A`;
+        : `Showing ${shown} of ${total} · ${notesCount} note${notesCount === 1 ? "" : "s"}, ${qaCount} Q&A, ${filesCount} file${filesCount === 1 ? "" : "s"}`;
 
-    el.vaultRevealAllBtn.hidden = qaCount === 0;
-    el.vaultEmpty.hidden = items.length > 0;
-    el.vaultList.hidden = items.length === 0;
+    el.vaultRevealAllBtn.hidden = qaCount === 0 || state.vaultFilterType === "file" || state.vaultFilterType === "note";
+    el.vaultEmpty.hidden = shown > 0;
+    el.vaultList.hidden = shown === 0;
     el.vaultList.innerHTML = "";
+
+    // Render stored PDFs & files
+    files.forEach((f) => {
+      const card = document.createElement("article");
+      card.className = "vault-card";
+
+      const top = document.createElement("div");
+      top.className = "vault-card-top";
+
+      const badges = document.createElement("div");
+      badges.className = "vault-card-badges";
+
+      const typeBadge = document.createElement("span");
+      typeBadge.className = "vault-type-badge is-file";
+      const ext = (f.name.split(".").pop() || f.kind || "FILE").toUpperCase();
+      typeBadge.textContent = ext;
+      badges.appendChild(typeBadge);
+
+      const subjBadge = document.createElement("span");
+      subjBadge.className = "msg-pill";
+      subjBadge.textContent = f.subject || "General B.Sc.";
+      badges.appendChild(subjBadge);
+
+      const sizeBadge = document.createElement("span");
+      sizeBadge.className = "msg-pill";
+      sizeBadge.textContent = f.kind === "pdf" && f.pages ? `${formatBytes(f.size)} · ${f.pages} pg` : formatBytes(f.size);
+      badges.appendChild(sizeBadge);
+
+      const dateEl = document.createElement("span");
+      dateEl.className = "usage-chip";
+      dateEl.textContent = f.createdAt ? new Date(f.createdAt).toLocaleDateString() : "Saved";
+
+      top.appendChild(badges);
+      top.appendChild(dateEl);
+      card.appendChild(top);
+
+      const titleEl = document.createElement("h3");
+      titleEl.className = "vault-card-title";
+      titleEl.textContent = f.name;
+      card.appendChild(titleEl);
+
+      const desc = document.createElement("p");
+      desc.className = "micro-note";
+      desc.textContent = f.kind === "pdf"
+        ? "Stored privately in browser IndexedDB. Open/download anytime or attach straight to Tutor Chat."
+        : "Stored privately in browser IndexedDB. Ready for Python analysis in Lab & Data Analyzer mode.";
+      card.appendChild(desc);
+
+      const footer = document.createElement("div");
+      footer.className = "vault-card-footer";
+
+      const act = document.createElement("div");
+      act.className = "vault-card-actions";
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "action-chip";
+      openBtn.textContent = f.kind === "pdf" ? "Open PDF" : "Open File";
+      openBtn.addEventListener("click", () => openStoredFile(f, false));
+
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "action-chip";
+      dlBtn.textContent = "Download";
+      dlBtn.addEventListener("click", () => openStoredFile(f, true));
+
+      const askBtn = document.createElement("button");
+      askBtn.type = "button";
+      askBtn.className = "action-chip is-pinned";
+      askBtn.textContent = "Ask Tutor";
+      askBtn.addEventListener("click", () => {
+        f.attached = true;
+        renderFileList();
+        switchWorkspaceView("chat");
+        el.promptInput.focus();
+        showAlert(`Attached "${f.name}" — choose a preset mode or ask a question!`, "info", 3200);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "action-chip is-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => removeStoredFile(f.id));
+
+      act.appendChild(openBtn);
+      act.appendChild(dlBtn);
+      act.appendChild(askBtn);
+      act.appendChild(delBtn);
+      footer.appendChild(act);
+      card.appendChild(footer);
+      el.vaultList.appendChild(card);
+    });
 
     items.forEach((item) => {
       const card = document.createElement("article");
